@@ -1,0 +1,116 @@
+#!/bin/bash
+# batch-convert.sh — Serial batch with maximum single-encode CPU utilization
+
+INPUT_DIR="${1:-./input}"
+OUTPUT_DIR="${2:-./output}"
+MEDIA_DIR="${3:-./media}"
+PRESET_FILE="$HOME/presets/h264-mp4-v2.json"
+PRESET_NAME="h264 mp4 v2"
+LOGS_DIR="./logs"
+LOG_FILE="$LOGS_DIR/batch-$(date +%Y%m%d-%H%M%S).log"
+
+# Detect core count and tune threading accordingly
+CORES=$(nproc)
+if [ "$CORES" -le 8 ]; then
+    # Small servers: let x264 do its default thing — it's already optimal
+    THREAD_OPTS=""
+elif [ "$CORES" -le 16 ]; then
+    # Medium: use all cores + lookahead threads
+    THREAD_OPTS="threads=$CORES:lookahead-threads=$((CORES / 4))"
+else
+    # Big servers: cap threading + parallelize lookahead more aggressively
+    # Beyond 16 threads, x264 gets diminishing returns per encode
+    THREAD_OPTS="threads=16:lookahead-threads=6:sliced-threads=0"
+fi
+
+mkdir -p "$OUTPUT_DIR"
+mkdir -p "$LOGS_DIR"
+mkdir -p "$MEDIA_DIR/h264"
+mkdir -p "$MEDIA_DIR/h265"
+
+TOTAL=$(find "$INPUT_DIR" -maxdepth 1 -type f -iname "*.mp4" | wc -l)
+CURRENT=0
+BATCH_START=$(date +%s)
+
+echo "🎬 Batch conversion starting" | tee -a "$LOG_FILE"
+echo "   Server cores:   $CORES" | tee -a "$LOG_FILE"
+echo "   Thread strategy: ${THREAD_OPTS:-x264 defaults}" | tee -a "$LOG_FILE"
+echo "   Files to process: $TOTAL" | tee -a "$LOG_FILE"
+echo "─────────────────────────────────────────" | tee -a "$LOG_FILE"
+
+for input in "$INPUT_DIR"/*.mp4; do
+    [ -f "$input" ] || continue
+    CURRENT=$((CURRENT + 1))
+    filename=$(basename "$input")
+    output="$OUTPUT_DIR/${filename}"
+
+    if [ -f "$output" ]; then
+        echo "[$CURRENT/$TOTAL] ⏭️  Skip (exists): $filename" | tee -a "$LOG_FILE"
+        if [ -d "$MEDIA_DIR" ]; then
+          echo "[$CURRENT/$TOTAL] ➡️  Moving input and output files to ${MEDIA_DIR}:" | tee -a "$LOG_FILE"
+          mv "$input" "$MEDIA_DIR/h265/$filename"
+          if [ $? -eq 0 ]; then
+            echo "[$CURRENT/$TOTAL] ✅  Moved input file to: $MEDIA_DIR/h265/$filename" | tee -a "$LOG_FILE"
+          else
+            echo "[$CURRENT/$TOTAL] ❌ FAILED to move input file!" | tee -a "$LOG_FILE"
+          fi
+          mv "$output" "$MEDIA_DIR/h264/$filename"
+          if [ $? -eq 0 ]; then
+            echo "[$CURRENT/$TOTAL] ✅  Moved output file to: $MEDIA_DIR/h264/$filename" | tee -a "$LOG_FILE"
+          else
+            echo "[$CURRENT/$TOTAL] ❌ FAILED to move output file!" | tee -a "$LOG_FILE"
+          fi
+        fi
+        continue
+    fi
+
+    echo "[$CURRENT/$TOTAL] 🎞️  Converting: $filename" | tee -a "$LOG_FILE"
+    START_TIME=$(date +%s)
+
+    # Build the command — conditionally add --encopts only if we have thread tuning
+    if [ -n "$THREAD_OPTS" ]; then
+        HandBrakeCLI \
+            --preset-import-file "$PRESET_FILE" \
+            --preset "$PRESET_NAME" \
+            --encopts "$THREAD_OPTS" \
+            --input "$input" \
+            --output "$output" \
+            2>> "$LOG_FILE"
+    else
+        HandBrakeCLI \
+            --preset-import-file "$PRESET_FILE" \
+            --preset "$PRESET_NAME" \
+            --input "$input" \
+            --output "$output" \
+            2>> "$LOG_FILE"
+    fi
+
+    if [ $? -eq 0 ]; then
+        ELAPSED=$(($(date +%s) - START_TIME))
+        SRC_SIZE=$(du -h "$input" | cut -f1)
+        OUT_SIZE=$(du -h "$output" | cut -f1)
+        echo "     ✅ Done in ${ELAPSED}s ($SRC_SIZE → $OUT_SIZE)" | tee -a "$LOG_FILE"
+        if [ -d "$MEDIA_DIR" ]; then
+          echo "[$CURRENT/$TOTAL] ➡️  Moving input and output files to ${MEDIA_DIR}:" | tee -a "$LOG_FILE"
+          mv "$input" "$MEDIA_DIR/h265/$filename"
+          if [ $? -eq 0 ]; then
+            echo "[$CURRENT/$TOTAL] ✅  Moved input file to: $MEDIA_DIR/h265/$filename" | tee -a "$LOG_FILE"
+          else
+            echo "[$CURRENT/$TOTAL] ❌ FAILED to move input file!" | tee -a "$LOG_FILE"
+          fi
+          mv "$output" "$MEDIA_DIR/h264/$filename"
+          if [ $? -eq 0 ]; then
+            echo "[$CURRENT/$TOTAL] ✅  Moved output file to: $MEDIA_DIR/h264/$filename" | tee -a "$LOG_FILE"
+          else
+            echo "[$CURRENT/$TOTAL] ❌ FAILED to move output file!" | tee -a "$LOG_FILE"
+          fi
+        fi
+    else
+        echo "     ❌ FAILED" | tee -a "$LOG_FILE"
+    fi
+done
+
+BATCH_ELAPSED=$(($(date +%s) - BATCH_START))
+echo "─────────────────────────────────────────" | tee -a "$LOG_FILE"
+echo "🎉 Batch complete in $((BATCH_ELAPSED / 60))m $((BATCH_ELAPSED % 60))s" | tee -a "$LOG_FILE"
+echo "   Log: $LOG_FILE" | tee -a "$LOG_FILE"

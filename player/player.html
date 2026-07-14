@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Reel Player — Server Edition</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      background: #0a0a0a;
+      color: #e0e0e0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      height: 100vh;
+      display: flex;
+      overflow: hidden;
+    }
+
+    /* Sidebar: file browser */
+    .sidebar {
+      width: 340px;
+      background: #0f0f0f;
+      border-right: 1px solid #222;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .sidebar-header {
+      padding: 1rem 1.25rem;
+      border-bottom: 1px solid #222;
+      background: #141414;
+    }
+
+    .sidebar-header h1 {
+      font-size: 1rem;
+      font-weight: 500;
+      color: #6a9fff;
+      margin-bottom: 0.35rem;
+    }
+
+    .sidebar-header .stats {
+      font-size: 0.75rem;
+      color: #666;
+      font-family: "SF Mono", Monaco, monospace;
+    }
+
+    .sidebar-controls {
+      padding: 0.75rem 1.25rem;
+      display: flex;
+      gap: 0.5rem;
+      border-bottom: 1px solid #222;
+    }
+
+    .sidebar-controls button {
+      background: #1a1a1a;
+      color: #ccc;
+      border: 1px solid #333;
+      padding: 0.35rem 0.7rem;
+      border-radius: 5px;
+      cursor: pointer;
+      font-size: 0.75rem;
+      font-family: inherit;
+      transition: all 0.15s ease;
+      flex: 1;
+    }
+
+    .sidebar-controls button:hover {
+      background: #252525;
+      border-color: #6a9fff;
+    }
+
+    .sidebar-controls button.active {
+      background: #6a9fff;
+      color: #000;
+      border-color: #6a9fff;
+    }
+
+    .file-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 0.5rem;
+    }
+
+    .file-item {
+      padding: 0.65rem 0.85rem;
+      margin-bottom: 0.25rem;
+      background: #141414;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.1s ease;
+      border-left: 3px solid transparent;
+    }
+
+    .file-item:hover {
+      background: #1a1a1a;
+    }
+
+    .file-item.selected {
+      background: #1a2540;
+      border-left-color: #6a9fff;
+    }
+
+    .file-item .name {
+      font-size: 0.8rem;
+      color: #ddd;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-bottom: 0.2rem;
+    }
+
+    .file-item .meta {
+      font-size: 0.7rem;
+      color: #666;
+      font-family: "SF Mono", Monaco, monospace;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .file-item .meta .fresh {
+      color: #7ed957;
+    }
+
+    /* Main viewer area */
+    .viewer {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background: #0a0a0a;
+    }
+
+    .viewer-header {
+      padding: 1rem 1.5rem;
+      background: #0f0f0f;
+      border-bottom: 1px solid #222;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .viewer-header .current-file {
+      font-size: 0.85rem;
+      color: #888;
+      font-family: "SF Mono", Monaco, monospace;
+    }
+
+    .viewer-header .current-file strong {
+      color: #6a9fff;
+    }
+
+    .viewer-content {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1.5rem;
+      overflow: auto;
+    }
+
+    .empty-state {
+      color: #444;
+      text-align: center;
+    }
+
+    .empty-state .icon {
+      font-size: 4rem;
+      margin-bottom: 1rem;
+    }
+
+    video {
+      max-width: 100%;
+      max-height: 80vh;
+      background: #000;
+      border-radius: 8px;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+      display: none;
+    }
+
+    video.active { display: block; }
+
+    .info-bar {
+      padding: 0.75rem 1.5rem;
+      background: #0f0f0f;
+      border-top: 1px solid #222;
+      font-family: "SF Mono", Monaco, monospace;
+      font-size: 0.75rem;
+      color: #888;
+      display: flex;
+      gap: 2rem;
+      flex-wrap: wrap;
+    }
+
+    .info-bar .label { color: #555; }
+    .info-bar .value { color: #6a9fff; margin-left: 0.4rem; }
+
+    /* Scrollbar styling */
+    ::-webkit-scrollbar { width: 8px; }
+    ::-webkit-scrollbar-track { background: #0a0a0a; }
+    ::-webkit-scrollbar-thumb { background: #222; border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: #333; }
+  </style>
+</head>
+<body>
+  <div class="sidebar">
+    <div class="sidebar-header">
+      <h1>🎬 Encoded Reels</h1>
+      <div class="stats" id="stats">Loading…</div>
+    </div>
+
+    <div class="sidebar-controls">
+      <button id="btnRefresh" title="Refresh file list">🔄 Refresh</button>
+      <button id="btnAuto" class="active" title="Auto-refresh every 10s">⏱️ Auto</button>
+    </div>
+
+    <div class="file-list" id="fileList"></div>
+  </div>
+
+  <div class="viewer">
+    <div class="viewer-header">
+      <div class="current-file" id="currentFile">No file selected</div>
+      <div id="keyHint" style="font-size: 0.7rem; color: #444;">
+        ↑↓ navigate · Space play/pause · F fullscreen
+      </div>
+    </div>
+
+    <div class="viewer-content">
+      <div class="empty-state" id="emptyState">
+        <div class="icon">🎥</div>
+        <div>Select a file from the sidebar to preview</div>
+      </div>
+      <video id="video" controls></video>
+    </div>
+
+    <div class="info-bar" id="infoBar" style="display: none;">
+      <div><span class="label">Size:</span><span class="value" id="infoSize">—</span></div>
+      <div><span class="label">Resolution:</span><span class="value" id="infoRes">—</span></div>
+      <div><span class="label">Duration:</span><span class="value" id="infoDur">—</span></div>
+      <div><span class="label">Bitrate:</span><span class="value" id="infoBitrate">—</span></div>
+    </div>
+  </div>
+
+  <script>
+    const fileListEl = document.getElementById('fileList');
+    const statsEl = document.getElementById('stats');
+    const video = document.getElementById('video');
+    const emptyState = document.getElementById('emptyState');
+    const currentFileEl = document.getElementById('currentFile');
+    const infoBar = document.getElementById('infoBar');
+    const btnRefresh = document.getElementById('btnRefresh');
+    const btnAuto = document.getElementById('btnAuto');
+
+    let files = [];
+    let currentIndex = -1;
+    let autoRefresh = true;
+    let autoRefreshTimer = null;
+
+    function formatDuration(seconds) {
+      const m = Math.floor(seconds / 60);
+      const s = Math.floor(seconds % 60);
+      return `${m}:${s.toString().padStart(2, '0')}`;
+    }
+
+    function isFresh(mtime) {
+      // Highlight files encoded within the last 60 seconds
+      return (Date.now() / 1000 - mtime) < 60;
+    }
+
+    async function loadFiles() {
+      try {
+        const res = await fetch('/api/files');
+        const data = await res.json();
+        files = data.files;
+        renderFileList();
+        statsEl.textContent = `${data.count} files · updated ${new Date().toLocaleTimeString()}`;
+      } catch (err) {
+        statsEl.textContent = '❌ Failed to load file list';
+        console.error(err);
+      }
+    }
+
+    function renderFileList() {
+      const previousSelectedName = currentIndex >= 0 ? files[currentIndex]?.name : null;
+
+      fileListEl.innerHTML = '';
+      files.forEach((file, idx) => {
+        const item = document.createElement('div');
+        item.className = 'file-item';
+        if (file.name === previousSelectedName) {
+          item.classList.add('selected');
+          currentIndex = idx;
+        }
+
+        const freshBadge = isFresh(file.mtime) ? '<span class="fresh">● fresh</span>' : '';
+        item.innerHTML = `
+          <div class="name" title="${file.name}">${file.name}</div>
+          <div class="meta">
+            <span>${file.size_human}</span>
+            ${freshBadge}
+          </div>
+        `;
+
+        item.addEventListener('click', () => selectFile(idx));
+        fileListEl.appendChild(item);
+      });
+    }
+
+    function selectFile(idx) {
+      if (idx < 0 || idx >= files.length) return;
+      currentIndex = idx;
+      const file = files[idx];
+
+      // Update UI selection
+      document.querySelectorAll('.file-item').forEach((el, i) => {
+        el.classList.toggle('selected', i === idx);
+      });
+      // Scroll selected into view
+      document.querySelectorAll('.file-item')[idx]?.scrollIntoView({
+        block: 'nearest', behavior: 'smooth'
+      });
+
+      // Load video
+      video.src = file.url;
+      video.classList.add('active');
+      emptyState.style.display = 'none';
+      currentFileEl.innerHTML = `<strong>${file.name}</strong>`;
+      infoBar.style.display = 'flex';
+      document.getElementById('infoSize').textContent = file.size_human;
+
+      video.addEventListener('loadedmetadata', () => {
+        document.getElementById('infoRes').textContent =
+          `${video.videoWidth} × ${video.videoHeight}`;
+        document.getElementById('infoDur').textContent =
+          formatDuration(video.duration);
+        // Rough bitrate calc: (size in bits) / duration
+        const bitrate = (file.size * 8) / video.duration / 1000;
+        document.getElementById('infoBitrate').textContent =
+          `${bitrate.toFixed(0)} kbps`;
+      }, { once: true });
+
+      video.play().catch(() => {}); // Autoplay might be blocked, that's fine
+    }
+
+    // Keyboard shortcuts
+    document.addEventListener('keydown', (e) => {
+      if (e.target.tagName === 'INPUT') return;
+
+      switch (e.key) {
+        case 'ArrowDown':
+          e.preventDefault();
+          if (currentIndex < files.length - 1) selectFile(currentIndex + 1);
+          break;
+        case 'ArrowUp':
+          e.preventDefault();
+          if (currentIndex > 0) selectFile(currentIndex - 1);
+          break;
+        case ' ':
+          e.preventDefault();
+          if (video.paused) video.play(); else video.pause();
+          break;
+        case 'f':
+        case 'F':
+          if (video.requestFullscreen) video.requestFullscreen();
+          break;
+      }
+    });
+
+    // Controls
+    btnRefresh.addEventListener('click', loadFiles);
+    btnAuto.addEventListener('click', () => {
+      autoRefresh = !autoRefresh;
+      btnAuto.classList.toggle('active', autoRefresh);
+      if (autoRefresh) {
+        autoRefreshTimer = setInterval(loadFiles, 10000);
+      } else {
+        clearInterval(autoRefreshTimer);
+      }
+    });
+
+    // Initial load + auto-refresh
+    loadFiles();
+    autoRefreshTimer = setInterval(loadFiles, 10000);
+  </script>
+</body>
+</html>

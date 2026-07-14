@@ -1,0 +1,720 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Reel Player — A/B Compare Edition</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      background: #0a0a0a;
+      color: #e0e0e0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      height: 100vh;
+      display: flex;
+      overflow: hidden;
+    }
+
+    /* Sidebar */
+    .sidebar {
+      width: 340px;
+      background: #0f0f0f;
+      border-right: 1px solid #222;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .sidebar-header {
+      padding: 1rem 1.25rem;
+      border-bottom: 1px solid #222;
+      background: #141414;
+    }
+
+    .sidebar-header h1 {
+      font-size: 1rem;
+      font-weight: 500;
+      color: #6a9fff;
+      margin-bottom: 0.35rem;
+    }
+
+    .sidebar-header .stats {
+      font-size: 0.75rem;
+      color: #666;
+      font-family: "SF Mono", Monaco, monospace;
+    }
+
+    .sidebar-controls {
+      padding: 0.75rem 1.25rem;
+      display: flex;
+      gap: 0.5rem;
+      border-bottom: 1px solid #222;
+    }
+
+    .sidebar-controls button {
+      background: #1a1a1a;
+      color: #ccc;
+      border: 1px solid #333;
+      padding: 0.35rem 0.7rem;
+      border-radius: 5px;
+      cursor: pointer;
+      font-size: 0.75rem;
+      font-family: inherit;
+      flex: 1;
+      transition: all 0.15s ease;
+    }
+
+    .sidebar-controls button:hover { background: #252525; border-color: #6a9fff; }
+    .sidebar-controls button.active { background: #6a9fff; color: #000; border-color: #6a9fff; }
+
+    .file-list { flex: 1; overflow-y: auto; padding: 0.5rem; }
+
+    .file-item {
+      padding: 0.65rem 0.85rem;
+      margin-bottom: 0.25rem;
+      background: #141414;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.1s ease;
+      border-left: 3px solid transparent;
+    }
+
+    .file-item:hover { background: #1a1a1a; }
+    .file-item.selected { background: #1a2540; border-left-color: #6a9fff; }
+
+    .file-item .name {
+      font-size: 0.8rem;
+      color: #ddd;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-bottom: 0.2rem;
+    }
+
+    .file-item .meta {
+      font-size: 0.7rem;
+      color: #666;
+      font-family: "SF Mono", Monaco, monospace;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .file-item .meta .fresh { color: #7ed957; }
+    .file-item .badge-ab {
+      background: #6a9fff;
+      color: #000;
+      padding: 1px 6px;
+      border-radius: 3px;
+      font-size: 0.65rem;
+      font-weight: 600;
+      letter-spacing: 0.5px;
+    }
+    .file-item .badge-solo {
+      color: #555;
+      font-size: 0.65rem;
+    }
+
+    /* Viewer */
+    .viewer {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background: #0a0a0a;
+    }
+
+    .viewer-header {
+      padding: 1rem 1.5rem;
+      background: #0f0f0f;
+      border-bottom: 1px solid #222;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .viewer-header .current-file {
+      font-size: 0.85rem;
+      color: #888;
+      font-family: "SF Mono", Monaco, monospace;
+    }
+
+    .viewer-header .current-file strong { color: #6a9fff; }
+
+    .mode-badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 4px;
+      font-size: 0.7rem;
+      font-weight: 600;
+      letter-spacing: 0.5px;
+      margin-left: 0.75rem;
+    }
+    .mode-badge.ab { background: #6a9fff; color: #000; }
+    .mode-badge.solo { background: #333; color: #888; }
+
+    .sync-controls {
+      display: flex;
+      gap: 0.5rem;
+      align-items: center;
+    }
+
+    .sync-controls button {
+      background: #1a1a1a;
+      color: #ccc;
+      border: 1px solid #333;
+      padding: 0.35rem 0.7rem;
+      border-radius: 5px;
+      cursor: pointer;
+      font-size: 0.7rem;
+      font-family: inherit;
+    }
+    .sync-controls button:hover { background: #252525; border-color: #6a9fff; }
+    .sync-controls button.active { background: #6a9fff; color: #000; border-color: #6a9fff; }
+
+    .viewer-content {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1.5rem;
+      overflow: auto;
+      gap: 1.5rem;
+    }
+
+    .empty-state {
+      color: #444;
+      text-align: center;
+    }
+    .empty-state .icon { font-size: 4rem; margin-bottom: 1rem; }
+
+    .video-pane {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.75rem;
+      max-width: 100%;
+    }
+    .video-pane.active { display: flex; }
+
+    .video-pane .codec-label {
+      font-family: "SF Mono", Monaco, monospace;
+      font-size: 0.75rem;
+      color: #888;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+    }
+    .video-pane .codec-label strong { color: #6a9fff; }
+
+    video {
+      max-width: 100%;
+      max-height: 70vh;
+      background: #000;
+      border-radius: 8px;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+    }
+
+    /* In A/B mode, videos share available width */
+    .viewer-content.ab-mode .video-pane { flex: 1; max-width: calc(50% - 0.75rem); }
+    .viewer-content.ab-mode video { max-height: 65vh; }
+
+    .info-bar {
+      padding: 0.85rem 1.5rem;
+      background: #0f0f0f;
+      border-top: 1px solid #222;
+      font-family: "SF Mono", Monaco, monospace;
+      font-size: 0.75rem;
+      display: none;
+    }
+    .info-bar.active { display: block; }
+
+    .info-row {
+      display: flex;
+      gap: 2rem;
+      flex-wrap: wrap;
+      margin-bottom: 0.4rem;
+    }
+    .info-row:last-child { margin-bottom: 0; }
+
+    .info-row .codec-tag {
+      display: inline-block;
+      min-width: 70px;
+      padding: 2px 8px;
+      border-radius: 3px;
+      font-weight: 600;
+      font-size: 0.7rem;
+      text-align: center;
+      margin-right: 0.5rem;
+    }
+    .info-row .codec-tag.h264 { background: #1a2540; color: #6a9fff; }
+    .info-row .codec-tag.h265 { background: #2a1a40; color: #b26aff; }
+
+    .info-bar .label { color: #555; }
+    .info-bar .value { color: #ddd; margin-left: 0.4rem; }
+    .info-bar .value.better { color: #7ed957; font-weight: 600; }
+    .info-bar .value.worse { color: #ff7e7e; }
+
+    .savings-line {
+      margin-top: 0.5rem;
+      padding-top: 0.5rem;
+      border-top: 1px solid #1a1a1a;
+      color: #7ed957;
+      font-weight: 600;
+    }
+
+    ::-webkit-scrollbar { width: 8px; }
+    ::-webkit-scrollbar-track { background: #0a0a0a; }
+    ::-webkit-scrollbar-thumb { background: #222; border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: #333; }
+  </style>
+</head>
+<body>
+  <div class="sidebar">
+    <div class="sidebar-header">
+      <h1>🎬 A/B Reel Compare</h1>
+      <div class="stats" id="stats">Loading…</div>
+    </div>
+
+    <div class="sidebar-controls">
+      <button id="btnRefresh">🔄 Refresh</button>
+      <button id="btnAuto" class="active">⏱️ Auto</button>
+    </div>
+
+    <div class="file-list" id="fileList"></div>
+  </div>
+
+  <div class="viewer">
+    <div class="viewer-header">
+      <div>
+        <span class="current-file" id="currentFile">No file selected</span>
+        <span class="mode-badge" id="modeBadge" style="display:none;"></span>
+      </div>
+      <div class="sync-controls" id="syncControls" style="display:none;">
+        <button id="btnSync" class="active" title="Keep both videos in sync">🔗 Sync</button>
+        <button id="btnPlayBoth" title="Play/pause both">⏯️ Both</button>
+      </div>
+    </div>
+
+    <div class="viewer-content" id="viewerContent">
+      <div class="empty-state" id="emptyState">
+        <div class="icon">🎥</div>
+        <div>Select a file from the sidebar to preview</div>
+      </div>
+
+      <div class="video-pane" id="paneH264">
+        <div class="codec-label">🌐 <strong>H.264</strong></div>
+        <video id="videoH264" controls loop muted></video>
+      </div>
+
+      <div class="video-pane" id="paneH265">
+        <div class="codec-label">📼 <strong>H.265</strong></div>
+        <video id="videoH265" controls loop muted></video>
+      </div>
+    </div>
+
+    <div class="info-bar" id="infoBar">
+      <div class="info-row" id="infoRowH264">
+        <span><span class="codec-tag h264">H.264</span></span>
+        <div><span class="label">Size:</span><span class="value" id="h264Size">—</span></div>
+        <div><span class="label">Resolution:</span><span class="value" id="h264Res">—</span></div>
+        <div><span class="label">Duration:</span><span class="value" id="h264Dur">—</span></div>
+        <div><span class="label">Bitrate:</span><span class="value" id="h264Bitrate">—</span></div>
+      </div>
+      <div class="info-row" id="infoRowH265" style="display:none;">
+        <span><span class="codec-tag h265">H.265</span></span>
+        <div><span class="label">Size:</span><span class="value" id="h265Size">—</span></div>
+        <div><span class="label">Resolution:</span><span class="value" id="h265Res">—</span></div>
+        <div><span class="label">Duration:</span><span class="value" id="h265Dur">—</span></div>
+        <div><span class="label">Bitrate:</span><span class="value" id="h265Bitrate">—</span></div>
+      </div>
+      <div class="savings-line" id="savingsLine" style="display:none;"></div>
+    </div>
+  </div>
+
+  <script>
+    const fileListEl = document.getElementById('fileList');
+    const statsEl = document.getElementById('stats');
+    const viewerContent = document.getElementById('viewerContent');
+    const emptyState = document.getElementById('emptyState');
+    const currentFileEl = document.getElementById('currentFile');
+    const modeBadge = document.getElementById('modeBadge');
+    const syncControls = document.getElementById('syncControls');
+    const infoBar = document.getElementById('infoBar');
+    const infoRowH265 = document.getElementById('infoRowH265');
+    const savingsLine = document.getElementById('savingsLine');
+
+    const videoH264 = document.getElementById('videoH264');
+    const videoH265 = document.getElementById('videoH265');
+    const paneH264 = document.getElementById('paneH264');
+    const paneH265 = document.getElementById('paneH265');
+
+    const btnRefresh = document.getElementById('btnRefresh');
+    const btnAuto = document.getElementById('btnAuto');
+    const btnSync = document.getElementById('btnSync');
+    const btnPlayBoth = document.getElementById('btnPlayBoth');
+
+    let files = [];
+    let currentIndex = -1;
+    let autoRefresh = true;
+    let autoRefreshTimer = null;
+    let syncEnabled = true;
+    let syncing = false; // guard against event loops
+
+    function isFresh(mtime) {
+      return (Date.now() / 1000 - mtime) < 60;
+    }
+
+    function formatDuration(seconds) {
+      const m = Math.floor(seconds / 60);
+      const s = Math.floor(seconds % 60);
+      return `${m}:${s.toString().padStart(2, '0')}`;
+    }
+
+    async function loadFiles() {
+      try {
+        const res = await fetch('/api/files');
+        const data = await res.json();
+        files = data.files;
+        renderFileList();
+        const abInfo = data.h265_available
+          ? ` · ${data.ab_ready}/${data.count} A/B ready`
+          : ' · h265 dir missing';
+        statsEl.textContent = `${data.count} files${abInfo} · ${new Date().toLocaleTimeString()}`;
+      } catch (err) {
+        statsEl.textContent = '❌ Failed to load';
+        console.error(err);
+      }
+    }
+
+    function renderFileList() {
+      const prevName = currentIndex >= 0 ? files[currentIndex]?.name : null;
+      fileListEl.innerHTML = '';
+
+      files.forEach((file, idx) => {
+        const item = document.createElement('div');
+        item.className = 'file-item';
+        if (file.name === prevName) {
+          item.classList.add('selected');
+          currentIndex = idx;
+        }
+
+        const freshBadge = isFresh(file.mtime) ? '<span class="fresh">● fresh</span>' : '';
+        const abBadge = file.has_h265
+          ? '<span class="badge-ab">A/B</span>'
+          : '<span class="badge-solo">solo</span>';
+
+        item.innerHTML = `
+          <div class="name" title="${file.name}">${file.name}</div>
+          <div class="meta">
+            <span>${file.size_human} ${freshBadge}</span>
+            ${abBadge}
+          </div>
+        `;
+        item.addEventListener('click', () => selectFile(idx));
+        fileListEl.appendChild(item);
+      });
+    }
+
+    async function selectFile(idx) {
+      if (idx < 0 || idx >= files.length) return;
+      currentIndex = idx;
+      const file = files[idx];
+
+      document.querySelectorAll('.file-item').forEach((el, i) => {
+        el.classList.toggle('selected', i === idx);
+      });
+      document.querySelectorAll('.file-item')[idx]?.scrollIntoView({
+        block: 'nearest', behavior: 'smooth'
+      });
+
+      // Fetch pair info
+      let pair;
+      try {
+        const res = await fetch('/api/pair/' + encodeURIComponent(file.name));
+        pair = await res.json();
+      } catch (err) {
+        console.error('Pair fetch failed:', err);
+        return;
+      }
+
+      const hasAB = pair.h264 && pair.h265;
+
+      // Reset UI
+      emptyState.style.display = 'none';
+      currentFileEl.innerHTML = `<strong>${file.name}</strong>`;
+      modeBadge.style.display = 'inline-block';
+      infoBar.classList.add('active');
+
+      if (hasAB) {
+        // A/B MODE
+        modeBadge.textContent = '⚖️ A/B COMPARE';
+        modeBadge.className = 'mode-badge ab';
+        syncControls.style.display = 'flex';
+        viewerContent.classList.add('ab-mode');
+
+        paneH264.classList.add('active');
+        paneH265.classList.add('active');
+        infoRowH265.style.display = 'flex';
+
+        videoH264.src = pair.h264.url;
+        videoH265.src = pair.h265.url;
+
+        document.getElementById('h264Size').textContent = pair.h264.size_human;
+        document.getElementById('h265Size').textContent = pair.h265.size_human;
+
+        // Wait for metadata on both, then populate stats + savings
+        Promise.all([
+          waitForMetadata(videoH264),
+          waitForMetadata(videoH265),
+        ]).then(() => {
+          populateStats('h264', videoH264, pair.h264);
+          populateStats('h265', videoH265, pair.h265);
+          updateSavings(pair.h264, pair.h265, videoH264.duration);
+        });
+      } else {
+        // SOLO MODE (h264 only, or somehow h265-only)
+        modeBadge.textContent = 'SOLO';
+        modeBadge.className = 'mode-badge solo';
+        syncControls.style.display = 'none';
+        viewerContent.classList.remove('ab-mode');
+
+        paneH264.classList.add('active');
+        paneH265.classList.remove('active');
+        infoRowH265.style.display = 'none';
+        savingsLine.style.display = 'none';
+
+        // Use whichever exists (should always be h264 given how api/files works)
+        const solo = pair.h264 || pair.h265;
+        videoH264.src = solo.url;
+        videoH265.src = '';
+
+        document.getElementById('h264Size').textContent = solo.size_human;
+        waitForMetadata(videoH264).then(() => {
+          populateStats('h264', videoH264, solo);
+        });
+      }
+
+      // Try to autoplay (browsers may block until user interaction)
+      videoH264.play().catch(() => {});
+      if (hasAB) videoH265.play().catch(() => {});
+    }
+
+    function waitForMetadata(videoEl) {
+      return new Promise(resolve => {
+        if (videoEl.readyState >= 1) return resolve();
+        videoEl.addEventListener('loadedmetadata', () => resolve(), { once: true });
+      });
+    }
+
+    function populateStats(prefix, videoEl, fileInfo) {
+      document.getElementById(`${prefix}Res`).textContent =
+        `${videoEl.videoWidth} × ${videoEl.videoHeight}`;
+      document.getElementById(`${prefix}Dur`).textContent =
+        formatDuration(videoEl.duration);
+      const bitrate = (fileInfo.size * 8) / videoEl.duration / 1000;
+      document.getElementById(`${prefix}Bitrate`).textContent =
+        `${bitrate.toFixed(0)} kbps`;
+    }
+
+    function updateSavings(h264, h265, duration) {
+      // In this workflow: h265 = ORIGINAL, h264 = browser-friendly ENCODE
+      const h264Bitrate = (h264.size * 8) / duration / 1000;
+      const h265Bitrate = (h265.size * 8) / duration / 1000;
+
+      const sizeRatio = h264.size / h265.size;         // e.g. 1.23 = 23% larger
+      const sizeDeltaPct = ((h264.size - h265.size) / h265.size) * 100;
+      const absoluteDelta = h264.size - h265.size;
+      const deltaKB = Math.abs(absoluteDelta) / 1024;
+      const deltaLabel = deltaKB > 1024
+        ? `${(deltaKB / 1024).toFixed(1)} MB`
+        : `${deltaKB.toFixed(0)} KB`;
+
+      savingsLine.style.display = 'block';
+
+      // Color-code based on how much the encode inflated the file
+      // < 1.3×  = green (excellent)
+      // 1.3-2×  = yellow (typical)
+      // > 2×    = orange (bloated, worth investigating)
+      let color, emoji, verdict;
+      if (sizeRatio <= 1.3) {
+        color = '#7ed957'; emoji = '✨'; verdict = 'excellent compression';
+      } else if (sizeRatio <= 2.0) {
+        color = '#e0c460'; emoji = '📊'; verdict = 'typical trade-off';
+      } else {
+        color = '#ffb84d'; emoji = '📈'; verdict = 'bloated — consider higher RF';
+      }
+
+      // Handle the edge case where H.264 somehow ended up smaller than the original
+      if (absoluteDelta < 0) {
+        savingsLine.innerHTML =
+          `🎩 <strong>H.264 encode is smaller than the H.265 original</strong> ` +
+          `(${deltaLabel} smaller · ${Math.abs(sizeDeltaPct).toFixed(1)}%) — ` +
+          `<span style="color:#888;">unusual, but not impossible for simple content</span>`;
+        savingsLine.style.color = '#7ed957';
+      } else {
+        savingsLine.innerHTML =
+          `${emoji} <strong>H.264 encode is ${sizeRatio.toFixed(2)}× the original</strong> ` +
+          `(+${deltaLabel} · +${sizeDeltaPct.toFixed(1)}%) · ` +
+          `bitrate ${h265Bitrate.toFixed(0)} → ${h264Bitrate.toFixed(0)} kbps · ` +
+          `<span style="color:#888;">${verdict}</span>`;
+        savingsLine.style.color = color;
+      }
+    }
+
+    /* ---------- Sync playback logic ---------- */
+    function setupSyncListeners() {
+      // Track when we last programmatically triggered an action.
+      // Any event within IGNORE_WINDOW_MS after that is treated as an echo.
+      const IGNORE_WINDOW_MS = 150;
+      let lastProgrammaticAction = 0;
+
+      function markProgrammatic() {
+        lastProgrammaticAction = Date.now();
+      }
+
+      function isEcho() {
+        return (Date.now() - lastProgrammaticAction) < IGNORE_WINDOW_MS;
+      }
+
+      function bothActive() {
+        return paneH265.classList.contains('active');
+      }
+
+      // --- Play events ---
+      videoH264.addEventListener('play', () => {
+        if (!syncEnabled || !bothActive() || isEcho()) return;
+        if (!videoH265.paused) return;  // already playing, don't re-trigger
+        markProgrammatic();
+        videoH265.play().catch(() => {});
+      });
+
+      videoH265.addEventListener('play', () => {
+        if (!syncEnabled || !bothActive() || isEcho()) return;
+        if (!videoH264.paused) return;
+        markProgrammatic();
+        videoH264.play().catch(() => {});
+      });
+
+      // --- Pause events ---
+      videoH264.addEventListener('pause', () => {
+        if (!syncEnabled || !bothActive() || isEcho()) return;
+        // Ignore pause events that happen naturally at end-of-video during loop
+        if (videoH264.ended || videoH264.currentTime >= videoH264.duration - 0.05) return;
+        if (videoH265.paused) return;
+        markProgrammatic();
+        videoH265.pause();
+      });
+
+      videoH265.addEventListener('pause', () => {
+        if (!syncEnabled || !bothActive() || isEcho()) return;
+        if (videoH265.ended || videoH265.currentTime >= videoH265.duration - 0.05) return;
+        if (videoH264.paused) return;
+        markProgrammatic();
+        videoH264.pause();
+      });
+
+      // --- Seek events (only sync USER seeks, not tiny natural ones) ---
+      videoH264.addEventListener('seeked', () => {
+        if (!syncEnabled || !bothActive() || isEcho()) return;
+        const drift = Math.abs(videoH264.currentTime - videoH265.currentTime);
+        if (drift < 0.5) return;  // ignore small drift, only sync user scrubs
+        markProgrammatic();
+        videoH265.currentTime = videoH264.currentTime;
+      });
+
+      videoH265.addEventListener('seeked', () => {
+        if (!syncEnabled || !bothActive() || isEcho()) return;
+        const drift = Math.abs(videoH264.currentTime - videoH265.currentTime);
+        if (drift < 0.5) return;
+        markProgrammatic();
+        videoH264.currentTime = videoH265.currentTime;
+      });
+
+      // --- Loop coordination ---
+      // When either video ends, explicitly restart both from 0 in lockstep.
+      // This avoids the "one ended, the other still playing" race.
+      videoH264.addEventListener('ended', () => {
+        if (!syncEnabled || !bothActive()) return;
+        if (!videoH264.loop) return;
+        markProgrammatic();
+        videoH265.currentTime = 0;
+        videoH265.play().catch(() => {});
+      });
+
+      videoH265.addEventListener('ended', () => {
+        if (!syncEnabled || !bothActive()) return;
+        if (!videoH265.loop) return;
+        markProgrammatic();
+        videoH264.currentTime = 0;
+        videoH264.play().catch(() => {});
+      });
+
+      // --- Drift correction (unchanged, but now works cleanly) ---
+      setInterval(() => {
+        if (!syncEnabled || !bothActive()) return;
+        if (videoH264.paused || videoH265.paused) return;
+        const drift = Math.abs(videoH264.currentTime - videoH265.currentTime);
+        if (drift > 0.3) {
+          markProgrammatic();
+          videoH265.currentTime = videoH264.currentTime;
+        }
+      }, 2000);
+    }
+
+    /* ---------- Keyboard shortcuts ---------- */
+    document.addEventListener('keydown', (e) => {
+      if (e.target.tagName === 'INPUT') return;
+      switch (e.key) {
+        case 'ArrowDown':
+          e.preventDefault();
+          if (currentIndex < files.length - 1) selectFile(currentIndex + 1);
+          break;
+        case 'ArrowUp':
+          e.preventDefault();
+          if (currentIndex > 0) selectFile(currentIndex - 1);
+          break;
+        case ' ':
+          e.preventDefault();
+          togglePlayBoth();
+          break;
+        case 'f': case 'F':
+          if (videoH264.requestFullscreen) videoH264.requestFullscreen();
+          break;
+      }
+    });
+
+    function togglePlayBoth() {
+      const anyPlaying = !videoH264.paused ||
+        (paneH265.classList.contains('active') && !videoH265.paused);
+      if (anyPlaying) {
+        videoH264.pause();
+        videoH265.pause();
+      } else {
+        videoH264.play().catch(()=>{});
+        if (paneH265.classList.contains('active')) videoH265.play().catch(()=>{});
+      }
+    }
+
+    /* ---------- Controls wiring ---------- */
+    btnRefresh.addEventListener('click', loadFiles);
+    btnAuto.addEventListener('click', () => {
+      autoRefresh = !autoRefresh;
+      btnAuto.classList.toggle('active', autoRefresh);
+      if (autoRefresh) autoRefreshTimer = setInterval(loadFiles, 10000);
+      else clearInterval(autoRefreshTimer);
+    });
+    btnSync.addEventListener('click', () => {
+      syncEnabled = !syncEnabled;
+      btnSync.classList.toggle('active', syncEnabled);
+    });
+    btnPlayBoth.addEventListener('click', togglePlayBoth);
+
+    /* ---------- Init ---------- */
+    setupSyncListeners();
+    loadFiles();
+    autoRefreshTimer = setInterval(loadFiles, 10000);
+  </script>
+</body>
+</html>
